@@ -1,6 +1,6 @@
 import { Outlet, NavLink, useNavigate } from 'react-router-dom';
 import { useEffect, useState } from 'react';
-import { TrendingUp, Table2, BarChart3, GitCompare, LogOut, Undo2, Redo2, RefreshCw } from 'lucide-react';
+import { TrendingUp, CalendarDays, Table2, LogOut, Undo2, Redo2, RefreshCw } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useData } from '../context/DataContext';
 
@@ -92,14 +92,11 @@ export default function Layout() {
               <span className="font-bold text-gray-900 text-lg">Wealth Manager</span>
             </div>
             <div className="flex items-center gap-1">
-              <NavLink to="/monthly" className={topNavClass} onClick={guardedNav('/monthly')}>
-                <Table2 className="w-4 h-4" /> Monthly
+              <NavLink to="/month" className={topNavClass} onClick={guardedNav('/month')}>
+                <CalendarDays className="w-4 h-4" /> Month
               </NavLink>
-              <NavLink to="/reports" className={topNavClass} onClick={guardedNav('/reports')}>
-                <BarChart3 className="w-4 h-4" /> Reports
-              </NavLink>
-              <NavLink to="/compare" className={topNavClass} onClick={guardedNav('/compare')}>
-                <GitCompare className="w-4 h-4" /> Compare
+              <NavLink to="/overview" className={topNavClass} onClick={guardedNav('/overview')}>
+                <Table2 className="w-4 h-4" /> Overview
               </NavLink>
             </div>
             <div className="flex items-center gap-2">
@@ -150,32 +147,24 @@ export default function Layout() {
         className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-white border-t border-gray-200"
         style={{ paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}
       >
-        <div className="grid grid-cols-3">
-          <NavLink to="/monthly" onClick={guardedNav('/monthly')}>
+        <div className="grid grid-cols-2">
+          <NavLink to="/month" onClick={guardedNav('/month')}>
+            {({ isActive }) => (
+              <div className={`flex flex-col items-center justify-center gap-1 h-16 transition-colors ${
+                isActive ? 'text-violet-600' : 'text-gray-400'
+              }`}>
+                <CalendarDays className="w-5 h-5" />
+                <span className="text-xs font-semibold">Month</span>
+              </div>
+            )}
+          </NavLink>
+          <NavLink to="/overview" onClick={guardedNav('/overview')}>
             {({ isActive }) => (
               <div className={`flex flex-col items-center justify-center gap-1 h-16 transition-colors ${
                 isActive ? 'text-violet-600' : 'text-gray-400'
               }`}>
                 <Table2 className="w-5 h-5" />
-                <span className="text-xs font-semibold">Monthly</span>
-              </div>
-            )}
-          </NavLink>
-          <NavLink to="/reports" onClick={guardedNav('/reports')}>
-            {({ isActive }) => (
-              <div className={`flex flex-col items-center justify-center gap-1 h-16 transition-colors ${
-                isActive ? 'text-violet-600' : 'text-gray-400'
-              }`}>
-                <BarChart3 className="w-5 h-5" />
-                <span className="text-xs font-semibold">Reports</span>
-              </div>
-            )}
-          </NavLink>
-          <NavLink to="/compare" onClick={guardedNav('/compare')}>
-            {({ isActive }) => (
-              <div className={`flex flex-col items-center justify-center gap-1 h-16 transition-colors ${isActive ? 'text-violet-600' : 'text-gray-400'}`}>
-                <GitCompare className="w-5 h-5" />
-                <span className="text-xs font-semibold">Compare</span>
+                <span className="text-xs font-semibold">Overview</span>
               </div>
             )}
           </NavLink>

@@ -43,14 +43,14 @@ export default function MonthSelector({
         onClick={handlePrev}
         disabled={!canPrev}
         title="Previous month"
-        className="w-7 h-[34px] flex items-center justify-center rounded-lg border border-gray-200 bg-white text-gray-500 hover:bg-gray-50 disabled:opacity-30 disabled:cursor-not-allowed shadow-sm text-sm font-medium transition-colors"
+        className="w-10 h-10 sm:w-7 sm:h-[34px] flex items-center justify-center rounded-lg border border-gray-200 bg-white text-gray-500 hover:bg-gray-50 disabled:opacity-30 disabled:cursor-not-allowed shadow-sm text-sm font-medium transition-colors"
       >
         ‹
       </button>
       <select
         value={selectedMonth}
         onChange={e => onChange(selectedYear, Number(e.target.value))}
-        className="appearance-none bg-white border border-gray-200 rounded-lg px-3 py-2 text-sm font-medium text-gray-700 shadow-sm focus:outline-none focus:ring-2 focus:ring-sky-400 cursor-pointer"
+        className="appearance-none bg-white border border-gray-200 rounded-lg px-3 h-10 sm:h-auto sm:py-2 text-base sm:text-sm font-medium text-gray-700 shadow-sm focus:outline-none focus:ring-2 focus:ring-sky-400 cursor-pointer"
       >
         {MONTH_NAMES_PT.map((name, i) => (
           <option key={i + 1} value={i + 1}>{name}</option>
@@ -60,7 +60,7 @@ export default function MonthSelector({
         onClick={handleNext}
         disabled={!canNext}
         title="Next month"
-        className="w-7 h-[34px] flex items-center justify-center rounded-lg border border-gray-200 bg-white text-gray-500 hover:bg-gray-50 disabled:opacity-30 disabled:cursor-not-allowed shadow-sm text-sm font-medium transition-colors"
+        className="w-10 h-10 sm:w-7 sm:h-[34px] flex items-center justify-center rounded-lg border border-gray-200 bg-white text-gray-500 hover:bg-gray-50 disabled:opacity-30 disabled:cursor-not-allowed shadow-sm text-sm font-medium transition-colors"
       >
         ›
       </button>

@@ -27,8 +27,13 @@ export interface AppState {
   expenses: LineItem[];
   investments: LineItem[];
   savings: LineItem[];
+  portfolio: LineItem[];
   yearConfigs: YearConfig[];
 }
+
+// Supabase tables that hold per-month line items.
+export type LineTable = 'income' | 'expenses' | 'investments' | 'savings' | 'portfolio';
+export const LINE_TABLES: readonly LineTable[] = ['income', 'expenses', 'investments', 'savings', 'portfolio'];
 
 export interface MonthCalculations {
   cashIn: number;

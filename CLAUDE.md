@@ -17,7 +17,9 @@ Single-page React + TypeScript app (Vite) with Tailwind CSS, React Router v6, an
 
 **State**: `src/context/DataContext.tsx` — React Context + `useReducer`. Persisted to `localStorage` under the key `wealth_data`. On first load (no localStorage), it seeds from `src/data/seed.ts`. The context exposes `state`, `dispatch`, and a `getYearEntries(year)` helper.
 
-**Routing**: Three pages — `/` (Dashboard), `/monthly` (Monthly table), `/reports` (Reports). Layout with sticky navbar wraps all pages via React Router `Outlet`.
+**Routing**: Two pages — `/month` (Month: mobile-first entry page, `src/pages/MonthEntry.tsx`) and `/overview` (year table, `src/pages/Monthly.tsx`); `/` and unknown paths redirect to `/overview`. Layout with sticky navbar (bottom tab bar on mobile) wraps all pages via React Router `Outlet`.
+
+**Line-item tables** (`LineTable` in `src/types/index.ts`): `income`, `expenses`, `investments` (= extraordinary expenses, despite the name), `savings`, `portfolio` (real investments; created by `supabase-portfolio.sql`).
 
 ## Key Formulas (src/utils/calculations.ts)
 

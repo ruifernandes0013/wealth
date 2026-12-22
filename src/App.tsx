@@ -3,8 +3,7 @@ import { AuthProvider, useAuth } from './context/AuthContext';
 import { DataProvider } from './context/DataContext';
 import Layout from './components/Layout';
 import Monthly from './pages/Monthly';
-import Reports from './pages/Reports';
-import Compare from './pages/Compare';
+import MonthEntry from './pages/MonthEntry';
 import Login from './pages/Login';
 
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
@@ -22,7 +21,7 @@ function AppRoutes() {
   const { session } = useAuth();
   return (
     <Routes>
-      <Route path="/login" element={session ? <Navigate to="/monthly" replace /> : <Login />} />
+      <Route path="/login" element={session ? <Navigate to="/overview" replace /> : <Login />} />
       <Route path="/" element={
         <ProtectedRoute>
           <DataProvider>
@@ -30,11 +29,10 @@ function AppRoutes() {
           </DataProvider>
         </ProtectedRoute>
       }>
-        <Route index element={<Navigate to="/monthly" replace />} />
-        <Route path="monthly" element={<Monthly />} />
-        <Route path="reports" element={<Reports />} />
-        <Route path="compare" element={<Compare />} />
-        <Route path="*" element={<Navigate to="/monthly" replace />} />
+        <Route index element={<Navigate to="/overview" replace />} />
+        <Route path="month" element={<MonthEntry />} />
+        <Route path="overview" element={<Monthly />} />
+        <Route path="*" element={<Navigate to="/overview" replace />} />
       </Route>
     </Routes>
   );
