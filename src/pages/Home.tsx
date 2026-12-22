@@ -1,17 +1,17 @@
 import { Fragment, useRef, useState } from 'react';
-import { Plus, X, ArrowDownRight, ArrowUpRight, PiggyBank, LineChart, Layers, Pencil, Check } from 'lucide-react';
+import { Plus, X, ArrowDownRight, ArrowUpRight, PiggyBank, LineChart, Layers, Pencil, Check, Settings2, Trash2 } from 'lucide-react';
 import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip } from 'recharts';
 import { useData } from '../context/DataContext';
 import MonthSelector from '../components/MonthSelector';
 import { formatCurrency } from '../utils/format';
 import { calcYearMonths } from '../utils/calculations';
-import { MONTH_NAMES_FULL_PT } from '../types';
+import { MONTH_NAMES_FULL_PT, MONTH_NAMES_PT } from '../types';
 import type { LineItem } from '../types';
 
 // 'investments' is the extraordinary-expenses table; 'portfolio' is real investments.
 type Kind = 'income' | 'expenses' | 'investments' | 'savings' | 'portfolio';
 
-// Colours match the Overview page's sections.
+// Colours match the Table page's sections.
 const KINDS: Record<Kind, { title: string; noun: string; text: string; button: string; centre: string }> = {
   income:      { title: 'Income',                 noun: 'income',                text: 'text-emerald-600', button: 'bg-emerald-600 hover:bg-emerald-700', centre: 'Earned this month' },
   expenses:    { title: 'Expenses',               noun: 'expense',               text: 'text-red-600',     button: 'bg-red-500 hover:bg-red-600', centre: 'Spent this month' },
@@ -51,9 +51,9 @@ function categoryNames(items: LineItem[], year: number): string[] {
   return [...order.entries()].sort((a, b) => a[1] - b[1]).map(([n]) => n);
 }
 
-export default function MonthEntry() {
+export default function Home() {
   const {
-    state, loading, upsertLineItem,
+    state, loading, upsertLineItem, deleteLineItem, updateYearConfig,
     selectedYear, selectedMonth, setSelectedYear, setSelectedMonth,
     getAvailableYears, pendingYear, getMonthsForYear, getYearConfig, updateMonthMeta, loadedYear,
   } = useData();
@@ -66,6 +66,9 @@ export default function MonthEntry() {
   const [saving, setSaving] = useState(false);
   const [lastAdded, setLastAdded] = useState<string | null>(null);
   const [tab, setTab] = useState<Kind>('expenses');
+  // 'year' shows the whole selected year; entering/editing values needs a month.
+  const [period, setPeriod] = useState<'month' | 'year'>('month');
+  const [managing, setManaging] = useState<Kind | null>(null);
 
   // Wait for the selected year's rows too, so totals never flash €0,00.
   if (loading || loadedYear !== selectedYear) {
@@ -96,7 +99,24 @@ export default function MonthEntry() {
     expenses: sum(monthItems('expenses', month)),
     investments: sum(monthItems('investments', month)),
   });
-  const totals = totalsFor(selectedMonth);
+  const isYear = period === 'year';
+  const MONTHS = Array.from({ length: 12 }, (_, i) => i + 1);
+
+  // Whole-year totals per type, as one row per type.
+  const yearItems = (kind: Kind): LineItem[] => {
+    const byName = new Map<string, number>();
+    state[kind].filter(i => i.year === selectedYear).forEach(i => byName.set(i.name, (byName.get(i.name) ?? 0) + i.amount));
+    return categoryNames(state[kind], selectedYear)
+      .map(name => ({ id: `${kind}:${name}`, year: selectedYear, month: 0, name, amount: Math.round((byName.get(name) ?? 0) * 100) / 100 }))
+      .filter(i => i.amount !== 0);
+  };
+  const periodItems = (kind: Kind) => (isYear ? yearItems(kind) : monthItems(kind));
+
+  const addTotals = (a: ReturnType<typeof totalsFor>, b: ReturnType<typeof totalsFor>) =>
+    ({ income: a.income + b.income, expenses: a.expenses + b.expenses, investments: a.investments + b.investments });
+  const totals = isYear
+    ? MONTHS.map(totalsFor).reduce(addTotals)
+    : totalsFor(selectedMonth);
   const prevTotals = totalsFor(selectedMonth - 1);
 
   // A source of savings/investment money: a whole kind, or only some of its types.
@@ -125,22 +145,51 @@ export default function MonthEntry() {
   const investedByMonth = perMonth(INVESTMENT_SOURCES);
   const combinedByMonth = savingsByMonth.map((v, i) => Math.round((v + investedByMonth[i]) * 100) / 100);
 
-  // Top line, at the end of the selected month:
+  // Balances at the end of a month:
   //   Balance   = everything you have: bank + savings + investments
   //   Available = what's in the bank: Balance − savings − investments
-  // The Overview page's BALANCE column already includes savings but treats the
+  // The Table page's BALANCE column already includes savings but treats the
   // "Investments"/"Stocks" types as spending, so add those back here. Entries
   // in the Investments section never touched it, so they need no adjustment.
-  const monthCalc = calcYearMonths(
+  const yearCalc = calcYearMonths(
     getMonthsForYear(selectedYear), state.income, state.expenses, state.investments, state.savings,
     getYearConfig(selectedYear).initialBalance, state.savings,
-  ).find(m => m.month === selectedMonth);
+  );
+  const investedAsSpendingByMonth = perMonth(INVESTMENT_SOURCES.filter(src => src.kind !== 'portfolio'));
+  const balancesAt = (month: number) => {
+    const c = yearCalc.find(m => m.month === month);
+    const upTo = (byMonth: number[]) => byMonth.slice(0, month).reduce((s, v) => s + v, 0);
+    const bal = (c?.totalBalance ?? 0) + upTo(investedAsSpendingByMonth);
+    return {
+      balance: bal,
+      available: bal - (c?.totalSavingsBalance ?? 0) - upTo(investedByMonth),
+      kept: c ? c.calc.cashIn - c.calc.gastosR - (c.calc.savingsTotal) : 0,
+    };
+  };
+  const { balance, available: availableBalance } = balancesAt(isYear ? 12 : selectedMonth);
   const monthMeta = state.months.find(m => m.year === selectedYear && m.month === selectedMonth);
-  const upToMonth = (byMonth: number[]) => byMonth.slice(0, selectedMonth).reduce((s, v) => s + v, 0);
-  const investedSoFar = upToMonth(investedByMonth);
-  const investedAsSpending = upToMonth(perMonth(INVESTMENT_SOURCES.filter(src => src.kind !== 'portfolio')));
-  const balance = (monthCalc?.totalBalance ?? 0) + investedAsSpending;
-  const availableBalance = balance - (monthCalc?.totalSavingsBalance ?? 0) - investedSoFar;
+
+  // Expected expenses (G.EX.) vs real (G.REAL): per month, or summed for the year.
+  const expected = isYear
+    ? (yearCalc.some(m => m.gastosExOverride != null) ? yearCalc.reduce((s, m) => s + m.calc.gastosEx, 0) : null)
+    : monthMeta?.gastosExOverride ?? null;
+
+  const changeYear = (year: number) => {
+    if (pendingYear !== null) return; // finish or discard the new year on the Table page first
+    void setSelectedYear(year);
+  };
+  const sortedYears = [...availableYears].sort((x, y) => x - y);
+  const prevYear = sortedYears.filter(y => y < selectedYear).pop();
+  const nextYear = sortedYears.find(y => y > selectedYear);
+
+  // Rename or remove a type for the whole selected year (every month's value).
+  const itemsNamed = (kind: Kind, name: string) => state[kind].filter(i => i.year === selectedYear && i.name === name);
+  const renameType = async (kind: Kind, from: string, to: string) => {
+    await Promise.all(itemsNamed(kind, from).map(i => upsertLineItem(kind, { ...i, name: to })));
+  };
+  const deleteType = async (kind: Kind, name: string) => {
+    await Promise.all(itemsNamed(kind, name).map(i => deleteLineItem(kind, i.id)));
+  };
 
   const submit = async () => {
     if (!adding || saving) return;
@@ -184,48 +233,98 @@ export default function MonthEntry() {
 
   return (
     <div className="space-y-4 sm:space-y-6">
-      <div className="flex items-start justify-between gap-3">
+      <div className="sm:hidden flex p-0.5 bg-gray-100 rounded-xl" role="tablist" aria-label="Period">
+          {(['month', 'year'] as const).map(p => (
+            <button key={p} role="tab" aria-selected={period === p} onClick={() => setPeriod(p)}
+              className={`flex-1 h-9 text-sm rounded-lg transition-colors ${
+                period === p ? 'bg-white shadow-sm font-semibold text-gray-900' : 'text-gray-500 hover:text-gray-800'
+              }`}>
+              {p === 'month' ? 'Month' : 'Year'}
+            </button>
+          ))}
+        </div>
+      <div className="flex items-center justify-between gap-3">
         <div className="min-w-0">
           <h1 className="text-xl sm:text-2xl font-bold text-gray-900">
-            {MONTH_NAMES_FULL_PT[selectedMonth - 1]} {selectedYear}
+            {isYear ? selectedYear : `${MONTH_NAMES_FULL_PT[selectedMonth - 1]} ${selectedYear}`}
           </h1>
         </div>
+        <div className="flex items-center gap-2 shrink-0">
+        <div className="hidden sm:flex p-0.5 bg-gray-100 rounded-lg" role="tablist" aria-label="Period">
+          {(['month', 'year'] as const).map(p => (
+            <button key={p} role="tab" aria-selected={period === p} onClick={() => setPeriod(p)}
+              className={`px-2.5 sm:px-3 h-9 sm:h-8 text-sm rounded-md transition-colors ${
+                period === p ? 'bg-white shadow-sm font-semibold text-gray-900' : 'text-gray-500 hover:text-gray-800'
+              }`}>
+              {p === 'month' ? 'Month' : 'Year'}
+            </button>
+          ))}
+        </div>
+        {isYear ? (
+          <div className="flex items-center gap-1">
+            <button onClick={() => prevYear && changeYear(prevYear)} disabled={!prevYear} title="Previous year"
+              className="w-10 h-10 sm:w-7 sm:h-[34px] flex items-center justify-center rounded-lg border border-gray-200 bg-white text-gray-500 hover:bg-gray-50 disabled:opacity-30 shadow-sm">‹</button>
+            <span className="px-3 h-10 sm:h-[34px] flex items-center rounded-lg border border-gray-200 bg-white text-base sm:text-sm font-medium text-gray-700 shadow-sm tabular-nums">{selectedYear}</span>
+            <button onClick={() => nextYear && changeYear(nextYear)} disabled={!nextYear} title="Next year"
+              className="w-10 h-10 sm:w-7 sm:h-[34px] flex items-center justify-center rounded-lg border border-gray-200 bg-white text-gray-500 hover:bg-gray-50 disabled:opacity-30 shadow-sm">›</button>
+          </div>
+        ) : (
         <MonthSelector
           selectedYear={selectedYear}
           selectedMonth={selectedMonth}
           availableYears={availableYears}
           onChange={(year, month) => {
             if (year !== selectedYear) {
-              if (pendingYear !== null) return; // finish or discard the new year on the Overview page first
+              if (pendingYear !== null) return; // finish or discard the new year on the Table page first
               void setSelectedYear(year).then(() => setSelectedMonth(month));
               return;
             }
             void setSelectedMonth(month);
           }}
         />
+        )}
+        </div>
       </div>
-      <p className="!mt-1 text-xs sm:text-sm text-gray-500 tabular-nums">
-        <span className="whitespace-nowrap">Balance <span className={`font-semibold ${balance < 0 ? 'text-red-600' : 'text-blue-600'}`}>{formatCurrency(balance)}</span></span>
-        <span className="mx-1.5 sm:mx-2 text-gray-300">·</span>
-        <span className="whitespace-nowrap">Available <span className={`font-semibold ${availableBalance < 0 ? 'text-red-600' : 'text-blue-600'}`}>{formatCurrency(availableBalance)}</span></span>
-      </p>
+      {/* Each figure stays whole; on narrow phones they wrap as units. */}
+      <div className="!mt-1 flex flex-wrap items-center gap-x-3 sm:gap-x-4 gap-y-0.5 text-xs sm:text-sm text-gray-500 tabular-nums">
+        <span className="whitespace-nowrap inline-flex items-center gap-1">
+          Start
+          <InlineMoney value={getYearConfig(selectedYear).initialBalance}
+            title={`Starting balance for ${selectedYear}`}
+            onSave={v => updateYearConfig({ year: selectedYear, initialBalance: v })} />
+        </span>
+        <span className="whitespace-nowrap">
+          {isYear ? 'Balance at year end' : 'Balance'}{' '}
+          <span className={`font-semibold ${balance < 0 ? 'text-red-600' : 'text-blue-600'}`}>{formatCurrency(balance)}</span>
+        </span>
+        <span className="whitespace-nowrap">
+          Available <span className={`font-semibold ${availableBalance < 0 ? 'text-red-600' : 'text-blue-600'}`}>{formatCurrency(availableBalance)}</span>
+        </span>
+      </div>
 
       <Summary
         income={totals.income}
         outcome={totals.expenses + totals.investments}
         prevIncome={prevTotals.income}
         prevOutcome={prevTotals.expenses + prevTotals.investments}
-        hasPrev={selectedMonth > 1}
-        expected={monthMeta?.gastosExOverride ?? null}
+        hasPrev={!isYear && selectedMonth > 1}
+        expected={expected}
         realExpenses={totals.expenses}
-        onSaveExpected={monthMeta ? (v => updateMonthMeta({ ...monthMeta, gastosExOverride: v })) : undefined}
+        onSaveExpected={!isYear && monthMeta ? (v => updateMonthMeta({ ...monthMeta, gastosExOverride: v })) : undefined}
       />
 
+      {isYear && (
+        <ByMonth
+          rows={MONTHS.filter(m => yearCalc.some(c => c.month === m)).map(m => ({ month: m, ...balancesAt(m) }))}
+          onOpen={m => { setPeriod('month'); void setSelectedMonth(m); }}
+        />
+      )}
+
       <SpendRate
-        items={[...monthItems('expenses'), ...monthItems('investments')]}
-        prevItems={[...monthItems('expenses', selectedMonth - 1), ...monthItems('investments', selectedMonth - 1)]}
+        items={[...periodItems('expenses'), ...periodItems('investments')]}
+        prevItems={isYear ? [] : [...monthItems('expenses', selectedMonth - 1), ...monthItems('investments', selectedMonth - 1)]}
         income={totals.income}
-        hasPrev={selectedMonth > 1}
+        hasPrev={!isYear && selectedMonth > 1}
       />
 
       <div className="grid grid-cols-1 gap-4 sm:gap-6 lg:grid-cols-5">
@@ -233,9 +332,11 @@ export default function MonthEntry() {
           <Breakdown
             tab={tab}
             onTab={setTab}
-            items={monthItems(tab)}
-            onAdd={() => openAdd(tab)}
-            onEdit={(item, amount) => upsertLineItem(tab, { ...item, amount })}
+            items={periodItems(tab)}
+            period={period}
+            onAdd={isYear ? undefined : () => openAdd(tab)}
+            onEdit={isYear ? undefined : (item, amount) => upsertLineItem(tab, { ...item, amount })}
+            onManage={() => setManaging(tab)}
           />
         </div>
         {/* Phone: one compact row of three sums above the breakdown. */}
@@ -243,12 +344,12 @@ export default function MonthEntry() {
           <Holdings
             title="My savings" style={HOLDINGS.savings}
             year={selectedYear} byMonth={savingsByMonth}
-            onAdd={() => openAdd('savings')}
+            onAdd={isYear ? undefined : () => openAdd('savings')}
           />
           <Holdings
             title="My investments" style={HOLDINGS.portfolio}
             year={selectedYear} byMonth={investedByMonth}
-            onAdd={() => openAdd('portfolio')}
+            onAdd={isYear ? undefined : () => openAdd('portfolio')}
           />
           <Holdings
             title="Saved & invested" style={HOLDINGS.combined}
@@ -258,12 +359,26 @@ export default function MonthEntry() {
       </div>
 
       {/* Phone: floating add button above the tab bar, for the selected tab. */}
-      {!adding && (
+      {!adding && !isYear && (
         <button onClick={() => openAdd(tab)} aria-label={`Add ${KINDS[tab].noun}`}
           className={`md:hidden fixed right-4 z-30 w-14 h-14 rounded-full shadow-lg text-white flex items-center justify-center active:scale-95 transition ${KINDS[tab].button}`}
           style={{ bottom: 'calc(5rem + env(safe-area-inset-bottom, 0px))' }}>
           <Plus className="w-6 h-6" />
         </button>
+      )}
+
+      {managing && (
+        <ManageTypes
+          title={KINDS[managing].title}
+          year={selectedYear}
+          types={categoryNames(state[managing], selectedYear).map(name => {
+            const items = itemsNamed(managing, name);
+            return { name, total: items.reduce((s, i) => s + i.amount, 0), months: items.filter(i => i.amount !== 0).length };
+          })}
+          onRename={(from, to) => renameType(managing, from, to)}
+          onDelete={name => deleteType(managing, name)}
+          onClose={() => setManaging(null)}
+        />
       )}
 
       {adding && (
@@ -360,7 +475,7 @@ function Change({ now, before, goodWhenUp }: { now: number; before: number; good
   );
 }
 
-// Expected expenses for the month — the Overview page's G.EX. column, compared
+// Expected expenses for the month — the Table page's G.EX. column, compared
 // with real expenses (G.REAL); the difference is its SALDO column.
 // Click to set; clear the field to remove it.
 function ExpectedOutcome({ expected, real, onSave }: {
@@ -403,7 +518,7 @@ function ExpectedOutcome({ expected, real, onSave }: {
         <button onClick={start} title="Set expected expenses"
           className="group flex items-center gap-1 font-semibold tabular-nums text-gray-800 rounded px-1 -mr-1 hover:bg-gray-50">
           {expected != null ? formatCurrency(expected) : <span className="font-normal text-gray-400">not set</span>}
-          <Pencil className="w-3 h-3 text-gray-300 group-hover:text-gray-500" />
+          {onSave && <Pencil className="w-3 h-3 text-gray-300 group-hover:text-gray-500" />}
         </button>
       )}
       {expected != null && !editing && (
@@ -425,7 +540,9 @@ function Summary({ income, outcome, prevIncome, prevOutcome, hasPrev, expected, 
   // Phone: three compact tiles in one row; sm and up: full cards.
   const card = 'bg-white rounded-2xl border border-gray-200 shadow-sm p-3 sm:p-5 min-w-0';
   const label = 'text-[10px] sm:text-xs font-semibold text-gray-500 uppercase tracking-wide';
-  const value = 'text-sm sm:text-2xl font-bold tabular-nums mt-0.5 sm:mt-1 truncate';
+  // Long amounts (year totals) get a smaller size on phones instead of being cut off.
+  const value = (v: number) =>
+    `${formatCurrency(v).length > 10 ? 'text-xs' : 'text-sm'} sm:text-2xl font-bold tabular-nums mt-0.5 sm:mt-1 whitespace-nowrap`;
   const note = 'text-[10px] sm:text-xs text-gray-400 mt-1 sm:mt-1.5 leading-tight';
   const bar = (v: number, colour: string) => (
     <div className="mt-2 sm:mt-3 h-1.5 sm:h-2.5 rounded-full bg-gray-100 overflow-hidden">
@@ -437,13 +554,13 @@ function Summary({ income, outcome, prevIncome, prevOutcome, hasPrev, expected, 
       <div className="grid grid-cols-3 gap-2 sm:gap-4">
         <div className={card}>
           <p className={label}>Income</p>
-          <p className={`${value} text-emerald-600`}>{formatCurrency(income)}</p>
+          <p className={`${value(income)} text-emerald-600`}>{formatCurrency(income)}</p>
           {hasPrev && <Change now={income} before={prevIncome} goodWhenUp />}
           {bar(income > 0 ? 100 : 0, 'bg-emerald-500')}
         </div>
         <div className={card}>
           <p className={label}>Outcome</p>
-          <p className={`${value} text-red-600`}>{formatCurrency(outcome)}</p>
+          <p className={`${value(outcome)} text-red-600`}>{formatCurrency(outcome)}</p>
           {hasPrev && <Change now={outcome} before={prevOutcome} goodWhenUp={false} />}
           {bar(spentPct, spentPct > 100 ? 'bg-red-600' : 'bg-red-400')}
           <p className={note}>{fmtPct(spentPct)}<span className="hidden sm:inline"> of income</span> spent</p>
@@ -453,7 +570,7 @@ function Summary({ income, outcome, prevIncome, prevOutcome, hasPrev, expected, 
         </div>
         <div className={card}>
           <p className={label}>Kept</p>
-          <p className={`${value} ${kept >= 0 ? 'text-blue-600' : 'text-red-600'}`}>{formatCurrency(kept)}</p>
+          <p className={`${value(kept)} ${kept >= 0 ? 'text-blue-600' : 'text-red-600'}`}>{formatCurrency(kept)}</p>
           <span className="hidden sm:inline text-xs text-gray-400">income minus outcome</span>
           {bar(keptPct, 'bg-blue-500')}
           <p className={note}>{fmtPct(keptPct)}<span className="hidden sm:inline"> of income</span> kept</p>
@@ -571,10 +688,11 @@ function EditableAmount({ item, colour, onSave }: {
   );
 }
 
-function Breakdown({ tab, onTab, items, onAdd, onEdit }: {
-  tab: Kind; onTab: (k: Kind) => void; items: LineItem[]; onAdd: () => void;
-  onEdit: (item: LineItem, amount: number) => Promise<void>;
+function Breakdown({ tab, onTab, items, period, onAdd, onEdit, onManage }: {
+  tab: Kind; onTab: (k: Kind) => void; items: LineItem[]; period: 'month' | 'year';
+  onAdd?: () => void; onEdit?: (item: LineItem, amount: number) => Promise<void>; onManage: () => void;
 }) {
+  const when = period === 'year' ? 'this year' : 'this month';
   const k = KINDS[tab];
   const sorted = [...items].sort((a, b) => b.amount - a.amount);
   const total = sorted.reduce((s, i) => s + i.amount, 0);
@@ -585,10 +703,16 @@ function Breakdown({ tab, onTab, items, onAdd, onEdit }: {
     <div className="bg-white rounded-2xl border border-gray-200 shadow-sm p-4 sm:p-5 h-full min-w-0">
       <div className="flex items-center justify-between gap-3 mb-4 flex-wrap">
         <h2 className="text-sm font-semibold text-gray-800 uppercase tracking-wide">Category breakdown</h2>
-        <button onClick={onAdd}
-          className={`hidden md:flex items-center gap-1.5 px-3 py-1.5 text-sm font-semibold text-white rounded-lg transition-colors ${k.button}`}>
-          <Plus className="w-4 h-4" /> Add {k.noun}
-        </button>
+        <div className="flex items-center gap-2">
+          <button onClick={onManage} title="Rename or remove types"
+            className="flex items-center gap-1.5 px-3 py-2 sm:py-1.5 text-sm font-medium text-gray-600 border border-gray-200 rounded-lg hover:bg-gray-50 transition-colors">
+            <Settings2 className="w-4 h-4" /> Types
+          </button>
+          {onAdd && <button onClick={onAdd}
+            className={`hidden md:flex items-center gap-1.5 px-3 py-1.5 text-sm font-semibold text-white rounded-lg transition-colors ${k.button}`}>
+            <Plus className="w-4 h-4" /> Add {k.noun}
+          </button>}
+        </div>
       </div>
       <div className="flex items-center gap-2 mb-5 overflow-x-auto">
         {tabs.map(([key, label]) => (
@@ -606,7 +730,7 @@ function Breakdown({ tab, onTab, items, onAdd, onEdit }: {
       </div>
 
       {sorted.length === 0 ? (
-        <p className="text-sm text-gray-400 py-16 text-center">Nothing yet this month.</p>
+        <p className="text-sm text-gray-400 py-16 text-center">Nothing yet {when}.</p>
       ) : (
         <div className="grid gap-6 md:grid-cols-2 items-start">
           <div className="relative h-48 sm:h-56 md:sticky md:top-20">
@@ -621,7 +745,7 @@ function Breakdown({ tab, onTab, items, onAdd, onEdit }: {
             </ResponsiveContainer>
             <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
               <p className="text-xl font-bold text-gray-900 tabular-nums">{formatCurrency(total)}</p>
-              <p className="text-xs text-gray-400">{k.centre}</p>
+              <p className="text-xs text-gray-400">{k.centre.replace('this month', when)}</p>
             </div>
           </div>
           <ul className="space-y-2">
@@ -633,7 +757,9 @@ function Breakdown({ tab, onTab, items, onAdd, onEdit }: {
                   <p className="text-sm font-medium text-gray-800 truncate">{i.name}</p>
                   <p className="text-xs text-gray-400">{fmtPct(pct(i.amount, total))} of {k.title.toLowerCase()}</p>
                 </div>
-                <EditableAmount key={`${i.id}-${i.amount}`} item={i} colour={k.text} onSave={onEdit} />
+                {onEdit
+                  ? <EditableAmount key={`${i.id}-${i.amount}`} item={i} colour={k.text} onSave={onEdit} />
+                  : <span className={`text-sm font-semibold tabular-nums ${k.text}`}>{formatCurrency(i.amount)}</span>}
               </li>
             ))}
           </ul>
@@ -662,7 +788,7 @@ function Holdings({ title, style, year, byMonth, onAdd }: {
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <h2 className="text-[10px] sm:text-sm font-semibold text-gray-800 uppercase tracking-wide leading-tight">{title}</h2>
-          <p className={`text-sm sm:text-2xl font-bold tabular-nums mt-0.5 sm:mt-1 truncate ${thisYear < 0 ? 'text-red-600' : style.icon}`}>
+          <p className={`${formatCurrency(thisYear).length > 10 ? 'text-xs' : 'text-sm'} sm:text-2xl font-bold tabular-nums mt-0.5 sm:mt-1 whitespace-nowrap ${thisYear < 0 ? 'text-red-600' : style.icon}`}>
             {formatCurrency(thisYear)}
           </p>
           <p className="text-[10px] sm:text-xs text-gray-400">this year<span className="hidden sm:inline"> · {year}</span></p>
@@ -675,5 +801,174 @@ function Holdings({ title, style, year, byMonth, onAdd }: {
         )}
       </div>
     </div>
+  );
+}
+
+// ── Year view: balances at the end of each month ──────────────────────────
+function ByMonth({ rows, onOpen }: {
+  rows: { month: number; kept: number; balance: number; available: number }[];
+  onOpen: (month: number) => void;
+}) {
+  const money = (v: number, base: string) => (
+    <span className={`tabular-nums ${v < 0 ? 'text-red-600' : base}`}>{formatCurrency(v)}</span>
+  );
+  return (
+    <div className="bg-white rounded-2xl border border-gray-200 shadow-sm p-4 sm:p-5">
+      <h2 className="text-sm font-semibold text-gray-800 uppercase tracking-wide mb-3">By month</h2>
+      <div className="grid grid-cols-[3rem_1fr_1fr_1fr] gap-x-2 text-[10px] sm:text-xs font-semibold text-gray-400 uppercase tracking-wide px-2 pb-2 border-b border-gray-100">
+        <span>Month</span><span className="text-right">Kept</span><span className="text-right">Balance</span><span className="text-right">Available</span>
+      </div>
+      <ul>
+        {rows.map(r => (
+          <li key={r.month}>
+            <button onClick={() => onOpen(r.month)} title={`Open ${MONTH_NAMES_FULL_PT[r.month - 1]}`}
+              className="w-full grid grid-cols-[3rem_1fr_1fr_1fr] gap-x-2 items-center px-2 py-3 sm:py-2 text-xs sm:text-sm text-left rounded-lg hover:bg-gray-50 border-b border-gray-50 last:border-0">
+              <span className="font-semibold text-gray-700">{MONTH_NAMES_PT[r.month - 1]}</span>
+              <span className="text-right">{money(r.kept, 'text-gray-700')}</span>
+              <span className="text-right font-semibold">{money(r.balance, 'text-blue-600')}</span>
+              <span className="text-right">{money(r.available, 'text-blue-500')}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+// ── Small inline money editor (starting balance) ──────────────────────────
+function InlineMoney({ value, title, onSave }: { value: number; title: string; onSave: (v: number) => Promise<void> }) {
+  const [editing, setEditing] = useState(false);
+  const [text, setText] = useState('');
+  const done = useRef(false);
+  const save = async () => {
+    if (done.current) return;
+    done.current = true;
+    setEditing(false);
+    const v = Math.round(parseFloat(text.replace(',', '.')) * 100) / 100;
+    if (!isNaN(v) && v !== value) await onSave(v);
+  };
+  if (editing) {
+    return (
+      <form onSubmit={e => { e.preventDefault(); void save(); }} className="inline">
+        <input autoFocus inputMode="decimal" value={text} onChange={e => setText(e.target.value)}
+          onFocus={e => e.target.select()}
+          onKeyDown={e => { if (e.key === 'Escape') { done.current = true; setEditing(false); } }}
+          onBlur={() => void save()}
+          className="w-28 text-base sm:text-sm text-right tabular-nums border border-gray-300 rounded-md px-2 py-0.5 focus:outline-none focus:ring-1 focus:ring-violet-400" />
+      </form>
+    );
+  }
+  return (
+    <button title={title} onClick={() => { done.current = false; setText(String(value).replace('.', ',')); setEditing(true); }}
+      className={`group inline-flex items-center gap-1 font-semibold rounded px-0.5 hover:bg-gray-100 ${value < 0 ? 'text-red-600' : 'text-gray-800'}`}>
+      {formatCurrency(value)}
+      <Pencil className="w-3 h-3 text-gray-300 group-hover:text-gray-500" />
+    </button>
+  );
+}
+
+// ── Rename / remove types for the whole year ──────────────────────────────
+function ManageTypes({ title, year, types, onRename, onDelete, onClose }: {
+  title: string; year: number;
+  types: { name: string; total: number; months: number }[];
+  onRename: (from: string, to: string) => Promise<void>;
+  onDelete: (name: string) => Promise<void>;
+  onClose: () => void;
+}) {
+  const [renaming, setRenaming] = useState<string | null>(null);
+  const [newName, setNewName] = useState('');
+  const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const startRename = (name: string) => { setRenaming(name); setNewName(name); setConfirmDelete(null); setError(null); };
+  const saveRename = async () => {
+    if (!renaming || busy) return;
+    const to = newName.trim();
+    if (!to || to === renaming) { setRenaming(null); return; }
+    // Two types can't share a name in the same month, so don't allow a clash.
+    if (types.some(t => t.name !== renaming && t.name.toLowerCase() === to.toLowerCase())) {
+      setError(`"${to}" already exists.`);
+      return;
+    }
+    setBusy(true);
+    await onRename(renaming, to);
+    setBusy(false);
+    setRenaming(null);
+  };
+  const doDelete = async (name: string) => {
+    setBusy(true);
+    await onDelete(name);
+    setBusy(false);
+    setConfirmDelete(null);
+  };
+
+  return (
+    <>
+      <div className="fixed inset-0 z-50 bg-black/30" onClick={onClose} />
+      <div
+        className="fixed z-50 inset-x-0 bottom-0 max-h-[85vh] overflow-y-auto rounded-t-3xl px-5 pt-5 bg-white shadow-2xl border border-gray-100
+          sm:inset-x-auto sm:bottom-auto sm:top-1/2 sm:left-1/2 sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-2xl sm:p-6 sm:w-[26rem]"
+        style={{ paddingBottom: 'max(1.25rem, env(safe-area-inset-bottom, 0px))' }}
+      >
+        <div className="mx-auto w-10 h-1 rounded-full bg-gray-200 sm:hidden mb-4" />
+        <div className="flex items-center justify-between mb-1">
+          <h3 className="text-base sm:text-sm font-bold text-gray-800">{title} types · {year}</h3>
+          <button type="button" onClick={onClose} aria-label="Close" className="p-2 -m-2 text-gray-400 hover:text-gray-600">
+            <X className="w-5 h-5 sm:w-4 sm:h-4" />
+          </button>
+        </div>
+        <p className="text-xs text-gray-400 mb-4">Changes apply to every month of {year}.</p>
+
+        {types.length === 0 ? (
+          <p className="text-sm text-gray-400 py-6 text-center">No types yet.</p>
+        ) : (
+          <ul className="space-y-2">
+            {types.map(t => (
+              <li key={t.name} className="rounded-xl border border-gray-100 px-3 py-2.5">
+                {renaming === t.name ? (
+                  <form onSubmit={e => { e.preventDefault(); void saveRename(); }} className="space-y-2">
+                    <input autoFocus value={newName} onChange={e => { setNewName(e.target.value); setError(null); }}
+                      onKeyDown={e => { if (e.key === 'Escape') setRenaming(null); }}
+                      className="w-full text-base sm:text-sm border border-gray-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-1 focus:ring-violet-400" />
+                    {error && <p className="text-xs text-red-600">{error}</p>}
+                    <div className="flex gap-2">
+                      <button type="button" onClick={() => setRenaming(null)}
+                        className="flex-1 py-2 text-sm font-semibold text-gray-600 bg-gray-100 hover:bg-gray-200 rounded-lg">Cancel</button>
+                      <button type="submit" disabled={busy}
+                        className="flex-1 py-2 text-sm font-semibold text-white bg-violet-600 hover:bg-violet-700 disabled:opacity-50 rounded-lg">Save</button>
+                    </div>
+                  </form>
+                ) : confirmDelete === t.name ? (
+                  <div className="space-y-2">
+                    <p className="text-sm text-gray-700">
+                      Remove <span className="font-semibold">{t.name}</span> from all of {year}?
+                      {t.months > 0 && <> This deletes {formatCurrency(t.total)} entered in {t.months} {t.months === 1 ? 'month' : 'months'}.</>}
+                    </p>
+                    <div className="flex gap-2">
+                      <button type="button" onClick={() => setConfirmDelete(null)}
+                        className="flex-1 py-2 text-sm font-semibold text-gray-600 bg-gray-100 hover:bg-gray-200 rounded-lg">Cancel</button>
+                      <button type="button" disabled={busy} onClick={() => void doDelete(t.name)}
+                        className="flex-1 py-2 text-sm font-semibold text-white bg-red-500 hover:bg-red-600 disabled:opacity-50 rounded-lg">Remove</button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="flex items-center gap-2">
+                    <div className="min-w-0 flex-1">
+                      <p className="text-sm font-medium text-gray-800 truncate">{t.name}</p>
+                      <p className="text-xs text-gray-400 tabular-nums">{formatCurrency(t.total)} in {year}</p>
+                    </div>
+                    <button onClick={() => startRename(t.name)} aria-label={`Rename ${t.name}`}
+                      className="p-2.5 rounded-lg text-gray-400 hover:text-gray-700 hover:bg-gray-100"><Pencil className="w-4 h-4" /></button>
+                    <button onClick={() => { setConfirmDelete(t.name); setRenaming(null); }} aria-label={`Remove ${t.name}`}
+                      className="p-2.5 rounded-lg text-gray-400 hover:text-red-600 hover:bg-red-50"><Trash2 className="w-4 h-4" /></button>
+                  </div>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </>
   );
 }

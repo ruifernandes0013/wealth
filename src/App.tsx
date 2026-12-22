@@ -2,8 +2,8 @@ import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { DataProvider } from './context/DataContext';
 import Layout from './components/Layout';
-import Monthly from './pages/Monthly';
-import MonthEntry from './pages/MonthEntry';
+import Home from './pages/Home';
+import Table from './pages/Table';
 import Login from './pages/Login';
 
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
@@ -21,7 +21,7 @@ function AppRoutes() {
   const { session } = useAuth();
   return (
     <Routes>
-      <Route path="/login" element={session ? <Navigate to="/overview" replace /> : <Login />} />
+      <Route path="/login" element={session ? <Navigate to="/home" replace /> : <Login />} />
       <Route path="/" element={
         <ProtectedRoute>
           <DataProvider>
@@ -29,10 +29,14 @@ function AppRoutes() {
           </DataProvider>
         </ProtectedRoute>
       }>
-        <Route index element={<Navigate to="/overview" replace />} />
-        <Route path="month" element={<MonthEntry />} />
-        <Route path="overview" element={<Monthly />} />
-        <Route path="*" element={<Navigate to="/overview" replace />} />
+        <Route index element={<Navigate to="/home" replace />} />
+        <Route path="home" element={<Home />} />
+        <Route path="table" element={<Table />} />
+        {/* Old addresses, kept so bookmarks still work. */}
+        <Route path="month" element={<Navigate to="/home" replace />} />
+        <Route path="overview" element={<Navigate to="/table" replace />} />
+        <Route path="monthly" element={<Navigate to="/table" replace />} />
+        <Route path="*" element={<Navigate to="/home" replace />} />
       </Route>
     </Routes>
   );

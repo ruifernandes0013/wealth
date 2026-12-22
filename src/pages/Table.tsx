@@ -222,7 +222,7 @@ function getUniqueNames(items: LineItem[], year: number): string[] {
 }
 
 // ── Main page ─────────────────────────────────────────────────────────────────
-export default function Monthly() {
+export default function Table() {
   const {
     state, loading,
     upsertLineItem, addLineItem, deleteLineItem, updateMonthMeta, updateYearConfig, addYear,
@@ -554,7 +554,7 @@ export default function Monthly() {
         <div className="sticky top-14 md:top-16 z-30 bg-gray-50 pb-3 pt-1 -mx-4 sm:-mx-6 px-4 sm:px-6 border-b border-gray-100 shadow-sm">
         <div className="flex items-center justify-between flex-wrap gap-4">
           <div>
-            <h1 className="text-2xl font-bold text-gray-900">Overview</h1>
+            <h1 className="text-2xl font-bold text-gray-900">Table</h1>
             <p className="text-gray-400 text-sm mt-0.5">
               Click any cell to edit inline · Click ✓ to toggle confirmed · {confirmedCount}/{computed.length} confirmed
             </p>

@@ -1,6 +1,6 @@
 import { Outlet, NavLink, useNavigate } from 'react-router-dom';
 import { useEffect, useState } from 'react';
-import { TrendingUp, CalendarDays, Table2, LogOut, Undo2, Redo2, RefreshCw } from 'lucide-react';
+import { TrendingUp, Home, Table2, LogOut, Undo2, Redo2, RefreshCw } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useData } from '../context/DataContext';
 
@@ -92,11 +92,11 @@ export default function Layout() {
               <span className="font-bold text-gray-900 text-lg">Wealth Manager</span>
             </div>
             <div className="flex items-center gap-1">
-              <NavLink to="/month" className={topNavClass} onClick={guardedNav('/month')}>
-                <CalendarDays className="w-4 h-4" /> Month
+              <NavLink to="/home" className={topNavClass} onClick={guardedNav('/home')}>
+                <Home className="w-4 h-4" /> Home
               </NavLink>
-              <NavLink to="/overview" className={topNavClass} onClick={guardedNav('/overview')}>
-                <Table2 className="w-4 h-4" /> Overview
+              <NavLink to="/table" className={topNavClass} onClick={guardedNav('/table')}>
+                <Table2 className="w-4 h-4" /> Table
               </NavLink>
             </div>
             <div className="flex items-center gap-2">
@@ -148,23 +148,23 @@ export default function Layout() {
         style={{ paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}
       >
         <div className="grid grid-cols-2">
-          <NavLink to="/month" onClick={guardedNav('/month')}>
+          <NavLink to="/home" onClick={guardedNav('/home')}>
             {({ isActive }) => (
               <div className={`flex flex-col items-center justify-center gap-1 h-16 transition-colors ${
                 isActive ? 'text-violet-600' : 'text-gray-400'
               }`}>
-                <CalendarDays className="w-5 h-5" />
-                <span className="text-xs font-semibold">Month</span>
+                <Home className="w-5 h-5" />
+                <span className="text-xs font-semibold">Home</span>
               </div>
             )}
           </NavLink>
-          <NavLink to="/overview" onClick={guardedNav('/overview')}>
+          <NavLink to="/table" onClick={guardedNav('/table')}>
             {({ isActive }) => (
               <div className={`flex flex-col items-center justify-center gap-1 h-16 transition-colors ${
                 isActive ? 'text-violet-600' : 'text-gray-400'
               }`}>
                 <Table2 className="w-5 h-5" />
-                <span className="text-xs font-semibold">Overview</span>
+                <span className="text-xs font-semibold">Table</span>
               </div>
             )}
           </NavLink>
