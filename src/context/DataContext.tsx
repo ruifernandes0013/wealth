@@ -8,7 +8,7 @@ import { useAuth } from './AuthContext';
 type Action =
   | { type: 'SET_STATE'; payload: AppState }
   | { type: 'SET_CORE'; payload: { months: MonthMeta[]; yearConfigs: YearConfig[] } }
-  | { type: 'SET_YEAR_LINE_ITEMS'; payload: { income: LineItem[]; expenses: LineItem[]; investments: LineItem[]; savings: LineItem[]; portfolio: LineItem[] } }
+  | { type: 'SET_YEAR_LINE_ITEMS'; payload: { income: LineItem[]; expenses: LineItem[]; investments: LineItem[]; savings: LineItem[] } }
   | { type: 'UPDATE_MONTH_META'; payload: MonthMeta }
   | { type: 'UPSERT_LINE_ITEM'; table: LineTable; payload: LineItem }
   | { type: 'DELETE_LINE_ITEM'; table: LineTable; id: string }
@@ -57,7 +57,6 @@ function reducer(state: AppState, action: Action): AppState {
         expenses: state.expenses.filter(e => e.year !== action.year),
         investments: state.investments.filter(i => i.year !== action.year),
         savings: state.savings.filter(s => s.year !== action.year),
-        portfolio: state.portfolio.filter(p => p.year !== action.year),
         yearConfigs: state.yearConfigs.filter(c => c.year !== action.year),
       };
     }
@@ -123,7 +122,7 @@ const DataContext = createContext<DataContextValue | null>(null);
 export function DataProvider({ children }: { children: ReactNode }) {
   const { user } = useAuth();
   const [state, dispatch] = useReducer(reducer, {
-    months: [], income: [], expenses: [], investments: [], savings: [], portfolio: [], yearConfigs: [],
+    months: [], income: [], expenses: [], investments: [], savings: [], yearConfigs: [],
   });
   const [loading, setLoading] = useState(true);
   const [reloadKey, setReloadKey] = useState(0);
@@ -253,7 +252,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
     async function loadCore() {
       setLoading(true);
       setCoreReady(false);
-      const [monthsRes, configsRes, prefsRes, yiRes, yeRes, yvRes, ysRes, ypRes] = await Promise.all([
+      const [monthsRes, configsRes, prefsRes, yiRes, yeRes, yvRes, ysRes] = await Promise.all([
         supabase.from('months').select('*').eq('user_id', user!.id),
         supabase.from('year_configs').select('*').eq('user_id', user!.id),
         supabase.from('user_preferences').select('*').eq('user_id', user!.id),
@@ -261,7 +260,6 @@ export function DataProvider({ children }: { children: ReactNode }) {
         supabase.from('expenses').select('year, amount').eq('user_id', user!.id),
         supabase.from('investments').select('year, amount').eq('user_id', user!.id),
         supabase.from('savings').select('year, amount').eq('user_id', user!.id),
-        supabase.from('portfolio').select('year, amount').eq('user_id', user!.id),
       ]);
 
       if (cancelled) return;
@@ -321,9 +319,8 @@ export function DataProvider({ children }: { children: ReactNode }) {
         if (yeRes.error) console.error('[load] expenses years error:', yeRes.error);
         if (yvRes.error) console.error('[load] investments years error:', yvRes.error);
         if (ysRes.error) console.error('[load] savings years error:', ysRes.error);
-        if (ypRes.error) console.error('[load] portfolio years error (run supabase-portfolio.sql):', ypRes.error);
         const years = new Set<number>();
-        [...(yiRes.data || []), ...(yeRes.data || []), ...(yvRes.data || []), ...(ysRes.data || []), ...(ypRes.data || [])]
+        [...(yiRes.data || []), ...(yeRes.data || []), ...(yvRes.data || []), ...(ysRes.data || [])]
           .filter(r => Number(r.amount) !== 0)
           .forEach(r => years.add(r.year as number));
         setAvailableYearsState(years);
@@ -345,7 +342,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
         // is recorded or it no longer has any data.
         const currentYear = _today.getFullYear();
         const yearsWithData = months.length === 0 ? null : new Set(
-          [...(yiRes.data || []), ...(yeRes.data || []), ...(yvRes.data || []), ...(ysRes.data || []), ...(ypRes.data || [])]
+          [...(yiRes.data || []), ...(yeRes.data || []), ...(yvRes.data || []), ...(ysRes.data || [])]
             .filter(r => Number(r.amount) !== 0)
             .map(r => r.year as number)
         );
@@ -382,12 +379,11 @@ export function DataProvider({ children }: { children: ReactNode }) {
 
     async function loadYearLineItems() {
       const year = selectedYear;
-      const [incomeRes, expensesRes, investmentsRes, savingsRes, portfolioRes] = await Promise.all([
+      const [incomeRes, expensesRes, investmentsRes, savingsRes] = await Promise.all([
         supabase.from('income').select('*').eq('user_id', user!.id).eq('year', year),
         supabase.from('expenses').select('*').eq('user_id', user!.id).eq('year', year),
         supabase.from('investments').select('*').eq('user_id', user!.id).eq('year', year),
         supabase.from('savings').select('*').eq('user_id', user!.id).eq('year', year),
-        supabase.from('portfolio').select('*').eq('user_id', user!.id).eq('year', year),
       ]);
 
       if (cancelled) return;
@@ -396,7 +392,6 @@ export function DataProvider({ children }: { children: ReactNode }) {
       if (expensesRes.error) console.error('[loadYear] expenses error:', expensesRes.error);
       if (investmentsRes.error) console.error('[loadYear] investments error:', investmentsRes.error);
       if (savingsRes.error) console.error('[loadYear] savings error:', savingsRes.error);
-      if (portfolioRes.error) console.error('[loadYear] portfolio error (run supabase-portfolio.sql):', portfolioRes.error);
 
       loadedYearRef.current = year;
       setLoadedYear(year);
@@ -407,7 +402,6 @@ export function DataProvider({ children }: { children: ReactNode }) {
           expenses: (expensesRes.data || []).map(rowToLineItem),
           investments: (investmentsRes.data || []).map(rowToLineItem),
           savings: (savingsRes.data || []).map(rowToLineItem),
-          portfolio: (portfolioRes.data || []).map(rowToLineItem),
         },
       });
     }
@@ -431,7 +425,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
   // (previous-year) data can't momentarily hide the year being switched to.
   useEffect(() => {
     if (loadedYearRef.current !== selectedYear) return;
-    const hasData = [...state.income, ...state.expenses, ...state.investments, ...state.savings, ...state.portfolio]
+    const hasData = [...state.income, ...state.expenses, ...state.investments, ...state.savings]
       .some(i => i.year === selectedYear && i.amount !== 0);
     setAvailableYearsState(prev => {
       const has = prev.has(selectedYear);
@@ -440,7 +434,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
       if (hasData) next.add(selectedYear); else next.delete(selectedYear);
       return next;
     });
-  }, [state.income, state.expenses, state.investments, state.savings, state.portfolio, selectedYear]);
+  }, [state.income, state.expenses, state.investments, state.savings, selectedYear]);
 
   const setSelectedYear = async (year: number) => {
     setSelectedYearState(year);
@@ -617,7 +611,6 @@ export function DataProvider({ children }: { children: ReactNode }) {
       supabase.from('expenses').delete().eq('user_id', user.id).eq('year', year),
       supabase.from('investments').delete().eq('user_id', user.id).eq('year', year),
       supabase.from('savings').delete().eq('user_id', user.id).eq('year', year),
-      supabase.from('portfolio').delete().eq('user_id', user.id).eq('year', year),
       supabase.from('year_configs').delete().eq('user_id', user.id).eq('year', year),
     ]);
     dispatch({ type: 'DELETE_YEAR', year });

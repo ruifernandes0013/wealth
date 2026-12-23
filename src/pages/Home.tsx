@@ -1,5 +1,5 @@
 import { Fragment, useRef, useState } from 'react';
-import { Plus, X, ArrowDownRight, ArrowUpRight, PiggyBank, LineChart, Layers, Pencil, Check, Settings2, Trash2, MessageSquare } from 'lucide-react';
+import { Plus, X, ArrowDownRight, ArrowUpRight, PiggyBank, Pencil, Check, Settings2, Trash2, MessageSquare } from 'lucide-react';
 import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip } from 'recharts';
 import { useData } from '../context/DataContext';
 import MonthSelector from '../components/MonthSelector';
@@ -8,8 +8,8 @@ import { calcYearMonths } from '../utils/calculations';
 import { MONTH_NAMES_FULL_PT, MONTH_NAMES_PT } from '../types';
 import type { LineItem } from '../types';
 
-// 'investments' is the extraordinary-expenses table; 'portfolio' is real investments.
-type Kind = 'income' | 'expenses' | 'investments' | 'savings' | 'portfolio';
+// 'investments' is the extraordinary-expenses table; real investments are types inside 'savings'.
+type Kind = 'income' | 'expenses' | 'investments' | 'savings';
 
 // Colours match the Table page's sections.
 const KINDS: Record<Kind, { title: string; noun: string; text: string; button: string; centre: string }> = {
@@ -17,7 +17,6 @@ const KINDS: Record<Kind, { title: string; noun: string; text: string; button: s
   expenses:    { title: 'Expenses',               noun: 'expense',               text: 'text-red-600',     button: 'bg-red-500 hover:bg-red-600', centre: 'Spent this month' },
   investments: { title: 'Extraordinary expenses', noun: 'extraordinary expense', text: 'text-violet-600',  button: 'bg-violet-600 hover:bg-violet-700', centre: 'Extraordinary this month' },
   savings:     { title: 'Savings',                noun: 'savings',               text: 'text-teal-600',    button: 'bg-teal-600 hover:bg-teal-700', centre: 'Saved this month' },
-  portfolio:   { title: 'Investments',            noun: 'investment',            text: 'text-indigo-600',  button: 'bg-indigo-600 hover:bg-indigo-700', centre: 'Invested this month' },
 };
 
 // Donut slice shades per kind, darkest first.
@@ -26,7 +25,6 @@ const SHADES: Record<Kind, string[]> = {
   expenses:    ['#b91c1c', '#dc2626', '#ef4444', '#f87171', '#fca5a5', '#fecaca'],
   investments: ['#6d28d9', '#7c3aed', '#8b5cf6', '#a78bfa', '#c4b5fd', '#ddd6fe'],
   savings:     ['#0f766e', '#0d9488', '#14b8a6', '#2dd4bf', '#5eead4', '#99f6e4'],
-  portfolio:   ['#3730a3', '#4338ca', '#4f46e5', '#6366f1', '#818cf8', '#a5b4fc'],
 };
 const shade = (kind: Kind, i: number) => SHADES[kind][i % SHADES[kind].length];
 
@@ -38,13 +36,13 @@ const fmtPct = (v: number) => `${Math.round(v)}%`;
 
 const NEW_CATEGORY = '__new__';
 
-const ALL_KINDS: Kind[] = ['income', 'expenses', 'investments', 'savings', 'portfolio'];
+const ALL_KINDS: Kind[] = ['income', 'expenses', 'investments', 'savings'];
 
 // Comments live in a value's note, one per line.
 const noteLines = (note?: string) => (note ?? '').split('\n').map(l => l.trim()).filter(Boolean);
 interface CommentEntry { key: string; kind: Kind; item: LineItem; index: number; text: string }
 
-// Types in other sections that are really investments; shown in My investments.
+// Types in other sections that are really money kept; counted in My savings.
 const LINKED_INVESTMENTS = { expenses: ['Investments'], investments: ['Stocks'] };
 
 // Category names used anywhere in the year, in column order.
@@ -130,12 +128,10 @@ export default function Home() {
     : totalsFor(selectedMonth);
   const prevTotals = totalsFor(selectedMonth - 1);
 
-  // A source of savings/investment money: a whole kind, or only some of its types.
+  // A source of savings money: a whole kind, or only some of its types.
   type Source = { kind: Kind; only?: string[] };
-  const SAVINGS_SOURCES: Source[] = [{ kind: 'savings' }];
-  const INVESTMENT_SOURCES: Source[] = [
-    { kind: 'portfolio' },
-    // Investments tracked before the Investments section existed.
+  // Investments recorded as spending instead of in the Savings section.
+  const LINKED_SOURCES: Source[] = [
     { kind: 'expenses', only: LINKED_INVESTMENTS.expenses },
     { kind: 'investments', only: LINKED_INVESTMENTS.investments },
   ];
@@ -152,28 +148,25 @@ export default function Home() {
     itemsOf(sources).forEach(({ item }) => { totals[item.month - 1] += item.amount; });
     return totals.map(v => Math.round(v * 100) / 100);
   };
-  const savingsByMonth = perMonth(SAVINGS_SOURCES);
-  const investedByMonth = perMonth(INVESTMENT_SOURCES);
-  const combinedByMonth = savingsByMonth.map((v, i) => Math.round((v + investedByMonth[i]) * 100) / 100);
+  const linkedByMonth = perMonth(LINKED_SOURCES);
+  const savingsByMonth = perMonth([{ kind: 'savings' }, ...LINKED_SOURCES]);
 
   // Balances at the end of a month:
-  //   Balance   = everything you have: bank + savings + investments
-  //   Available = what's in the bank: Balance − savings − investments
+  //   Balance   = everything you have: bank + savings
+  //   Available = what's in the bank: Balance − savings
   // The Table page's BALANCE column already includes savings but treats the
-  // "Investments"/"Stocks" types as spending, so add those back here. Entries
-  // in the Investments section never touched it, so they need no adjustment.
+  // "Investments"/"Stocks" types as spending, so add those back here.
   const yearCalc = calcYearMonths(
     getMonthsForYear(selectedYear), state.income, state.expenses, state.investments, state.savings,
     getYearConfig(selectedYear).initialBalance, state.savings,
   );
-  const investedAsSpendingByMonth = perMonth(INVESTMENT_SOURCES.filter(src => src.kind !== 'portfolio'));
   const balancesAt = (month: number) => {
     const c = yearCalc.find(m => m.month === month);
     const upTo = (byMonth: number[]) => byMonth.slice(0, month).reduce((s, v) => s + v, 0);
-    const bal = (c?.totalBalance ?? 0) + upTo(investedAsSpendingByMonth);
+    const bal = (c?.totalBalance ?? 0) + upTo(linkedByMonth);
     return {
       balance: bal,
-      available: bal - (c?.totalSavingsBalance ?? 0) - upTo(investedByMonth),
+      available: bal - (c?.totalSavingsBalance ?? 0) - upTo(linkedByMonth),
       kept: c ? c.calc.cashIn - c.calc.gastosR - (c.calc.savingsTotal) : 0,
     };
   };
@@ -381,21 +374,12 @@ export default function Home() {
             onComments={name => showComments(tab, name)}
           />
         </div>
-        {/* Phone: one compact row of three sums above the breakdown. */}
-        <div className="lg:col-span-2 order-1 lg:order-2 grid grid-cols-3 gap-2 sm:gap-4 lg:grid-cols-1 lg:gap-6 content-start">
+        {/* Phone: the savings sum above the breakdown. */}
+        <div className="lg:col-span-2 order-1 lg:order-2 content-start">
           <Holdings
             title="My savings" style={HOLDINGS.savings}
             year={selectedYear} byMonth={savingsByMonth}
             onAdd={isYear ? undefined : () => openAdd('savings')}
-          />
-          <Holdings
-            title="My investments" style={HOLDINGS.portfolio}
-            year={selectedYear} byMonth={investedByMonth}
-            onAdd={isYear ? undefined : () => openAdd('portfolio')}
-          />
-          <Holdings
-            title="Saved & invested" style={HOLDINGS.combined}
-            year={selectedYear} byMonth={combinedByMonth}
           />
         </div>
       </div>
@@ -762,7 +746,7 @@ function Breakdown({ tab, onTab, items, period, onAdd, onEdit, onManage, comment
   const sorted = [...items].sort((a, b) => b.amount - a.amount);
   const total = sorted.reduce((s, i) => s + i.amount, 0);
   const slices = sorted.filter(i => i.amount > 0);
-  const tabs: [Kind, string][] = [['income', 'Income'], ['expenses', 'Expenses'], ['investments', 'Extraordinary'], ['savings', 'Savings'], ['portfolio', 'Investments']];
+  const tabs: [Kind, string][] = [['income', 'Income'], ['expenses', 'Expenses'], ['investments', 'Extraordinary'], ['savings', 'Savings']];
 
   return (
     <div className="bg-white rounded-2xl border border-gray-200 shadow-sm p-4 sm:p-5 h-full min-w-0">
@@ -782,7 +766,7 @@ function Breakdown({ tab, onTab, items, period, onAdd, onEdit, onManage, comment
       <div className="flex items-center gap-2 mb-5 overflow-x-auto">
         {tabs.map(([key, label]) => (
           <Fragment key={key}>
-          {/* Money in/out on the left; money you keep (savings, investments) on the right. */}
+          {/* Money in/out on the left; money you keep (savings) on the right. */}
           {key === 'savings' && <span aria-hidden className="self-stretch w-px bg-gray-300 mx-1.5 shrink-0" />}
           <button onClick={() => onTab(key)}
             className={`px-3.5 py-2 sm:py-1.5 text-sm rounded-full border whitespace-nowrap shrink-0 transition-colors ${
@@ -840,11 +824,9 @@ function Breakdown({ tab, onTab, items, period, onAdd, onEdit, onManage, comment
   );
 }
 
-// ── Savings, investments and both combined ─────────────────────────────────
+// ── Savings ─────────────────────────────────
 const HOLDINGS = {
   savings:   { button: 'bg-teal-600 hover:bg-teal-700',     row: 'bg-teal-50/60',   badge: 'bg-teal-100',   icon: 'text-teal-700',   bar: '#14b8a6', barDim: '#ccfbf1', Icon: PiggyBank },
-  portfolio: { button: 'bg-indigo-600 hover:bg-indigo-700', row: 'bg-indigo-50/60', badge: 'bg-indigo-100', icon: 'text-indigo-700', bar: '#6366f1', barDim: '#e0e7ff', Icon: LineChart },
-  combined:  { button: '',                                  row: 'bg-blue-50/60',   badge: 'bg-blue-100',   icon: 'text-blue-700',   bar: '#3b82f6', barDim: '#dbeafe', Icon: Layers },
 };
 
 
