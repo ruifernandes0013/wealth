@@ -68,6 +68,10 @@ export default function Home() {
   const [newCategory, setNewCategory] = useState('');
   const [amount, setAmount] = useState('');
   const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  // Changes each time the add form opens or closes.
+  const formSession = useRef(0);
+  const retryId = useRef<{ key: string; id: string } | null>(null);
   const [lastAdded, setLastAdded] = useState<string | null>(null);
   const [comment, setComment] = useState('');
   // Show only one type's comments in the Comments card (null = all).
@@ -85,6 +89,8 @@ export default function Home() {
 
   const openAdd = (kind: Kind) => {
     const names = categoryNames(state[kind], selectedYear);
+    formSession.current++;
+    setSaveError(null);
     setAdding(kind);
     setCategory(names[0] ?? NEW_CATEGORY);
     setNewCategory('');
@@ -93,7 +99,7 @@ export default function Home() {
     setLastAdded(null);
   };
 
-  const closeAdd = () => setAdding(null);
+  const closeAdd = () => { formSession.current++; setSaveError(null); setAdding(null); };
 
   // Non-zero items of one kind for a month, in column order.
   const monthItems = (kind: Kind, month = selectedMonth) => {
@@ -201,31 +207,50 @@ export default function Home() {
     const value = raw === '' ? 0 : parseFloat(raw.replace(',', '.'));
     const name = (category === NEW_CATEGORY ? newCategory : category).trim();
     const note = comment.trim();
+    setLastAdded(null);
+    if (!name) { setSaveError('Give the new type a name.'); return; }
+    if (isNaN(value)) { setSaveError('That value is not a number.'); return; }
     // A value, a comment, or both.
-    if (!name || isNaN(value) || (value === 0 && !note)) return;
+    if (value === 0 && !note) { setSaveError('Enter a value or a comment.'); return; }
 
+    const session = formSession.current;
+    setSaveError(null);
     setSaving(true);
     const existing = state[adding].find(
       i => i.year === selectedYear && i.month === selectedMonth && i.name === name
     );
     const total = Math.round(((existing?.amount ?? 0) + value) * 100) / 100;
     const notes = note ? [...noteLines(existing?.note), note].join('\n') : existing?.note;
-    if (existing) {
-      await upsertLineItem(adding, { ...existing, amount: total, note: notes });
-    } else {
-      // Keep the new category's position consistent with the year's other months.
-      const sibling = state[adding].find(i => i.year === selectedYear && i.name === name);
-      await upsertLineItem(adding, {
-        id: crypto.randomUUID(),
-        year: selectedYear,
-        month: selectedMonth,
-        name,
-        amount: total,
-        note: notes,
-        sortOrder: sibling?.sortOrder ?? 99,
-      });
+    let saved = false;
+    try {
+      if (existing) {
+        saved = await upsertLineItem(adding, { ...existing, amount: total, note: notes }, { revertOnFail: true });
+      } else {
+        // Keep the new category's position consistent with the year's other months.
+        const sibling = state[adding].find(i => i.year === selectedYear && i.name === name);
+        // Retrying a failed save reuses its id, in case the first try did reach the server.
+        const key = [adding, selectedYear, selectedMonth, name].join('|');
+        if (retryId.current?.key !== key) retryId.current = { key, id: crypto.randomUUID() };
+        saved = await upsertLineItem(adding, {
+          id: retryId.current.id,
+          year: selectedYear,
+          month: selectedMonth,
+          name,
+          amount: total,
+          note: notes,
+          sortOrder: sibling?.sortOrder ?? 99,
+        }, { revertOnFail: true });
+        if (saved) retryId.current = null;
+      }
+    } finally {
+      setSaving(false);
     }
-    setSaving(false);
+    if (!saved) {
+      setSaveError(`Couldn't save ${value !== 0 ? formatCurrency(value) : 'the comment'} to ${name}. Check your connection and try again.`);
+      return; // keep what was typed
+    }
+    // Closed (or reopened) while saving: leave the form as it is now.
+    if (session !== formSession.current) return;
     setLastAdded(value !== 0
       ? `${formatCurrency(value)} added to ${name} — now ${formatCurrency(total)}${note ? ' · comment saved' : ''}`
       : `Comment added to ${name}`);
@@ -243,8 +268,9 @@ export default function Home() {
     noteLines(item.note).map((text, index) => ({ key: `${item.id}:${index}`, kind, item, index, text }))
   )).sort((x, y) => x.item.month - y.item.month || ALL_KINDS.indexOf(x.kind) - ALL_KINDS.indexOf(y.kind));
   const commentCount = (kind: Kind, name: string) => comments.filter(c => c.kind === kind && c.item.name === name).length;
-  const writeLines = (c: CommentEntry, lines: string[]) =>
-    upsertLineItem(c.kind, { ...c.item, note: lines.length ? lines.join('\n') : undefined });
+  const writeLines = async (c: CommentEntry, lines: string[]) => {
+    await upsertLineItem(c.kind, { ...c.item, note: lines.length ? lines.join('\n') : undefined });
+  };
   const editComment = (c: CommentEntry, text: string) => {
     const lines = noteLines(c.item.note);
     lines[c.index] = text;
@@ -368,7 +394,7 @@ export default function Home() {
             items={periodItems(tab)}
             period={period}
             onAdd={isYear ? undefined : () => openAdd(tab)}
-            onEdit={isYear ? undefined : (item, amount) => upsertLineItem(tab, { ...item, amount })}
+            onEdit={isYear ? undefined : async (item, amount) => { await upsertLineItem(tab, { ...item, amount }); }}
             onManage={() => setManaging(tab)}
             commentCount={name => commentCount(tab, name)}
             onComments={name => showComments(tab, name)}
@@ -417,6 +443,14 @@ export default function Home() {
           onDelete={name => deleteType(managing, name)}
           onClose={() => setManaging(null)}
         />
+      )}
+
+      {/* A save that failed after the form was closed. */}
+      {saveError && !adding && (
+        <div role="alert" className="fixed z-50 inset-x-4 top-16 sm:inset-x-auto sm:right-6 sm:w-96 flex items-start gap-2 p-3 text-sm text-red-700 bg-red-50 border border-red-200 rounded-xl shadow-lg">
+          <span className="flex-1">{saveError}</span>
+          <button onClick={() => setSaveError(null)} aria-label="Dismiss" className="p-1 -m-1"><X className="w-4 h-4" /></button>
+        </div>
       )}
 
       {adding && (
@@ -490,6 +524,7 @@ export default function Home() {
             </label>
 
             {lastAdded && <p className="text-xs text-emerald-600">{lastAdded}</p>}
+            {saveError && <p role="alert" className="text-xs text-red-600">{saveError}</p>}
 
             <div className="flex gap-2">
               <button type="button" onClick={closeAdd}
@@ -498,7 +533,7 @@ export default function Home() {
               </button>
               <button type="submit" disabled={saving}
                 className="flex-1 py-3 sm:py-2 text-base sm:text-sm font-semibold text-white bg-violet-600 hover:bg-violet-700 disabled:opacity-50 rounded-xl sm:rounded-lg transition-colors">
-                Add
+                {saving ? 'Saving…' : 'Add'}
               </button>
             </div>
           </form>

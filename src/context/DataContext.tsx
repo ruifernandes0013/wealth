@@ -65,6 +65,8 @@ function reducer(state: AppState, action: Action): AppState {
   }
 }
 
+const SAVE_TIMEOUT_MS = 10_000;
+
 // Map DB row → LineItem
 function rowToLineItem(row: Record<string, unknown>): LineItem {
   return {
@@ -97,7 +99,9 @@ interface DataContextValue {
   undo: () => Promise<void>;
   redo: () => Promise<void>;
   updateMonthMeta: (meta: MonthMeta) => Promise<void>;
-  upsertLineItem: (table: LineTable, item: LineItem) => Promise<void>;
+  // Resolves to false if the save failed. With `revertOnFail`, a save that fails or
+  // takes over 10s is also taken back out of the local state.
+  upsertLineItem: (table: LineTable, item: LineItem, opts?: { revertOnFail?: boolean }) => Promise<boolean>;
   deleteLineItem: (table: LineTable, id: string) => Promise<void>;
   addLineItem: (table: LineTable, year: number, month: number, name: string) => Promise<void>;
   updateYearConfig: (config: YearConfig) => Promise<void>;
@@ -480,11 +484,12 @@ export function DataProvider({ children }: { children: ReactNode }) {
     if (error) console.error('[updateMonthMeta] Supabase error:', error.message, error.details);
   };
 
-  const upsertLineItem = async (table: LineTable, item: LineItem) => {
-    if (!user) return;
+  const upsertLineItem = async (table: LineTable, item: LineItem, opts?: { revertOnFail?: boolean }): Promise<boolean> => {
+    if (!user) return false;
+    const previous = stateRef.current[table].find(i => i.id === item.id);
     pushHistory();
     dispatch({ type: 'UPSERT_LINE_ITEM', table, payload: item });
-    const { error } = await supabase.from(table).upsert({
+    const request = supabase.from(table).upsert({
       id: item.id,
       user_id: user.id,
       year: item.year,
@@ -494,8 +499,42 @@ export function DataProvider({ children }: { children: ReactNode }) {
       note: item.note ?? null,
       sort_order: item.sortOrder ?? 0,
     }, { onConflict: 'id' });
-    if (error) console.error(`[upsertLineItem:${table}] Supabase error:`, error.message, error.details);
+
+    let message: string | null = null;
+    if (opts?.revertOnFail) {
+      // The abort stops the request; the race also covers a stall before it is
+      // even sent (e.g. while the session token is being refreshed).
+      const controller = new AbortController();
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const timeout = new Promise<string>(resolve => {
+        timer = setTimeout(() => { controller.abort(); resolve('timed out'); }, SAVE_TIMEOUT_MS);
+      });
+      try {
+        message = await Promise.race([
+          Promise.resolve(request.abortSignal(controller.signal)).then(r => r.error?.message ?? null),
+          timeout,
+        ]);
+      } catch (e) {
+        message = e instanceof Error ? e.message : String(e);
+      } finally {
+        clearTimeout(timer);
+      }
+    } else {
+      const { error } = await request;
+      message = error?.message ?? null;
+    }
+
+    if (message !== null) {
+      console.error(`[upsertLineItem:${table}] save failed:`, message);
+      if (opts?.revertOnFail && selectedYearRef.current === item.year) {
+        dispatch(previous
+          ? { type: 'UPSERT_LINE_ITEM', table, payload: previous }
+          : { type: 'DELETE_LINE_ITEM', table, id: item.id });
+      }
+      if (opts?.revertOnFail) return false;
+    }
     if (pendingYearRef.current === item.year) setPendingYear(null);
+    return message === null;
   };
 
   const deleteLineItem = async (table: LineTable, id: string) => {
