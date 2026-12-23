@@ -19,7 +19,7 @@ Single-page React + TypeScript app (Vite) with Tailwind CSS, React Router v6, an
 
 **Routing**: Two pages — `/home` (Home: mobile-first entry page with Month/Year views, `src/pages/Home.tsx`) and `/table` (year table, `src/pages/Table.tsx`); `/`, unknown paths and the old `/month`, `/overview`, `/monthly` addresses redirect. Layout with sticky navbar (bottom tab bar on mobile) wraps all pages via React Router `Outlet`.
 
-**Line-item tables** (`LineTable` in `src/types/index.ts`): `income`, `expenses`, `investments` (= extraordinary expenses, despite the name), `savings` (includes real investments, as ordinary types; the old `portfolio` table was folded in by `supabase-merge-portfolio.sql` and is unused).
+**Line-item tables** (`LineTable` in `src/types/index.ts`): `income`, `expenses`, `investments` (= extraordinary expenses, despite the name), `savings` (includes real investments such as ETFs, as ordinary types).
 
 ## Key Formulas (src/utils/calculations.ts)
 
