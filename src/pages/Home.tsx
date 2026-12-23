@@ -1,5 +1,5 @@
 import { Fragment, useRef, useState } from 'react';
-import { Plus, X, ArrowDownRight, ArrowUpRight, PiggyBank, LineChart, Layers, Pencil, Check, Settings2, Trash2 } from 'lucide-react';
+import { Plus, X, ArrowDownRight, ArrowUpRight, PiggyBank, LineChart, Layers, Pencil, Check, Settings2, Trash2, MessageSquare } from 'lucide-react';
 import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip } from 'recharts';
 import { useData } from '../context/DataContext';
 import MonthSelector from '../components/MonthSelector';
@@ -38,6 +38,12 @@ const fmtPct = (v: number) => `${Math.round(v)}%`;
 
 const NEW_CATEGORY = '__new__';
 
+const ALL_KINDS: Kind[] = ['income', 'expenses', 'investments', 'savings', 'portfolio'];
+
+// Comments live in a value's note, one per line.
+const noteLines = (note?: string) => (note ?? '').split('\n').map(l => l.trim()).filter(Boolean);
+interface CommentEntry { key: string; kind: Kind; item: LineItem; index: number; text: string }
+
 // Types in other sections that are really investments; shown in My investments.
 const LINKED_INVESTMENTS = { expenses: ['Investments'], investments: ['Stocks'] };
 
@@ -65,6 +71,10 @@ export default function Home() {
   const [amount, setAmount] = useState('');
   const [saving, setSaving] = useState(false);
   const [lastAdded, setLastAdded] = useState<string | null>(null);
+  const [comment, setComment] = useState('');
+  // Show only one type's comments in the Comments card (null = all).
+  const [commentFilter, setCommentFilter] = useState<{ kind: Kind; name: string } | null>(null);
+  const commentsRef = useRef<HTMLDivElement>(null);
   const [tab, setTab] = useState<Kind>('expenses');
   // 'year' shows the whole selected year; entering/editing values needs a month.
   const [period, setPeriod] = useState<'month' | 'year'>('month');
@@ -81,6 +91,7 @@ export default function Home() {
     setCategory(names[0] ?? NEW_CATEGORY);
     setNewCategory('');
     setAmount('');
+    setComment('');
     setLastAdded(null);
   };
 
@@ -193,17 +204,21 @@ export default function Home() {
 
   const submit = async () => {
     if (!adding || saving) return;
-    const value = parseFloat(amount.replace(',', '.'));
+    const raw = amount.trim();
+    const value = raw === '' ? 0 : parseFloat(raw.replace(',', '.'));
     const name = (category === NEW_CATEGORY ? newCategory : category).trim();
-    if (!name || isNaN(value) || value === 0) return;
+    const note = comment.trim();
+    // A value, a comment, or both.
+    if (!name || isNaN(value) || (value === 0 && !note)) return;
 
     setSaving(true);
     const existing = state[adding].find(
       i => i.year === selectedYear && i.month === selectedMonth && i.name === name
     );
     const total = Math.round(((existing?.amount ?? 0) + value) * 100) / 100;
+    const notes = note ? [...noteLines(existing?.note), note].join('\n') : existing?.note;
     if (existing) {
-      await upsertLineItem(adding, { ...existing, amount: total });
+      await upsertLineItem(adding, { ...existing, amount: total, note: notes });
     } else {
       // Keep the new category's position consistent with the year's other months.
       const sibling = state[adding].find(i => i.year === selectedYear && i.name === name);
@@ -213,14 +228,39 @@ export default function Home() {
         month: selectedMonth,
         name,
         amount: total,
+        note: notes,
         sortOrder: sibling?.sortOrder ?? 99,
       });
     }
     setSaving(false);
-    setLastAdded(`${formatCurrency(value)} added to ${name} — now ${formatCurrency(total)}`);
+    setLastAdded(value !== 0
+      ? `${formatCurrency(value)} added to ${name} — now ${formatCurrency(total)}${note ? ' · comment saved' : ''}`
+      : `Comment added to ${name}`);
     // Stay open for quick consecutive entries; keep the category selected.
     if (category === NEW_CATEGORY) setCategory(name);
     setAmount('');
+    setComment('');
+  };
+
+  // ── Comments: stored one per line in each value's note ──────────────────
+  const periodRows = (kind: Kind) => state[kind].filter(
+    i => i.year === selectedYear && (isYear || i.month === selectedMonth)
+  );
+  const comments: CommentEntry[] = ALL_KINDS.flatMap(kind => periodRows(kind).flatMap(item =>
+    noteLines(item.note).map((text, index) => ({ key: `${item.id}:${index}`, kind, item, index, text }))
+  )).sort((x, y) => x.item.month - y.item.month || ALL_KINDS.indexOf(x.kind) - ALL_KINDS.indexOf(y.kind));
+  const commentCount = (kind: Kind, name: string) => comments.filter(c => c.kind === kind && c.item.name === name).length;
+  const writeLines = (c: CommentEntry, lines: string[]) =>
+    upsertLineItem(c.kind, { ...c.item, note: lines.length ? lines.join('\n') : undefined });
+  const editComment = (c: CommentEntry, text: string) => {
+    const lines = noteLines(c.item.note);
+    lines[c.index] = text;
+    return writeLines(c, lines);
+  };
+  const deleteComment = (c: CommentEntry) => writeLines(c, noteLines(c.item.note).filter((_, i) => i !== c.index));
+  const showComments = (kind: Kind, name: string) => {
+    setCommentFilter({ kind, name });
+    commentsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
 
   const names = adding ? categoryNames(state[adding], selectedYear) : [];
@@ -232,7 +272,7 @@ export default function Home() {
     : 0;
 
   return (
-    <div className="space-y-4 sm:space-y-6">
+    <div className="space-y-4 sm:space-y-6 pb-20 md:pb-0">
       <div className="sm:hidden flex p-0.5 bg-gray-100 rounded-xl" role="tablist" aria-label="Period">
           {(['month', 'year'] as const).map(p => (
             <button key={p} role="tab" aria-selected={period === p} onClick={() => setPeriod(p)}
@@ -337,6 +377,8 @@ export default function Home() {
             onAdd={isYear ? undefined : () => openAdd(tab)}
             onEdit={isYear ? undefined : (item, amount) => upsertLineItem(tab, { ...item, amount })}
             onManage={() => setManaging(tab)}
+            commentCount={name => commentCount(tab, name)}
+            onComments={name => showComments(tab, name)}
           />
         </div>
         {/* Phone: one compact row of three sums above the breakdown. */}
@@ -366,6 +408,18 @@ export default function Home() {
           <Plus className="w-6 h-6" />
         </button>
       )}
+
+      <div ref={commentsRef} className="scroll-mt-20">
+        <Comments
+          entries={commentFilter ? comments.filter(c => c.kind === commentFilter.kind && c.item.name === commentFilter.name) : comments}
+          filter={commentFilter ? `${commentFilter.name} · ${KINDS[commentFilter.kind].title}` : null}
+          onClearFilter={() => setCommentFilter(null)}
+          showMonth={isYear}
+          when={isYear ? String(selectedYear) : `${MONTH_NAMES_FULL_PT[selectedMonth - 1]} ${selectedYear}`}
+          onEdit={editComment}
+          onDelete={deleteComment}
+        />
+      </div>
 
       {managing && (
         <ManageTypes
@@ -439,6 +493,16 @@ export default function Home() {
               <span className="text-xs text-gray-400 mt-1 block">
                 Current this month: {formatCurrency(current)}
               </span>
+            </label>
+
+            <label className="block">
+              <span className="text-xs text-gray-500">Comment <span className="text-gray-400">(optional)</span></span>
+              <input
+                value={comment}
+                onChange={e => setComment(e.target.value)}
+                placeholder="e.g. Lidl, birthday dinner…"
+                className="mt-1 w-full text-base sm:text-sm bg-white border border-gray-200 rounded-xl sm:rounded-lg px-3 py-3 sm:py-2 focus:outline-none focus:ring-1 focus:ring-violet-400"
+              />
             </label>
 
             {lastAdded && <p className="text-xs text-emerald-600">{lastAdded}</p>}
@@ -688,9 +752,10 @@ function EditableAmount({ item, colour, onSave }: {
   );
 }
 
-function Breakdown({ tab, onTab, items, period, onAdd, onEdit, onManage }: {
+function Breakdown({ tab, onTab, items, period, onAdd, onEdit, onManage, commentCount, onComments }: {
   tab: Kind; onTab: (k: Kind) => void; items: LineItem[]; period: 'month' | 'year';
   onAdd?: () => void; onEdit?: (item: LineItem, amount: number) => Promise<void>; onManage: () => void;
+  commentCount: (name: string) => number; onComments: (name: string) => void;
 }) {
   const when = period === 'year' ? 'this year' : 'this month';
   const k = KINDS[tab];
@@ -757,6 +822,12 @@ function Breakdown({ tab, onTab, items, period, onAdd, onEdit, onManage }: {
                   <p className="text-sm font-medium text-gray-800 truncate">{i.name}</p>
                   <p className="text-xs text-gray-400">{fmtPct(pct(i.amount, total))} of {k.title.toLowerCase()}</p>
                 </div>
+                {commentCount(i.name) > 0 && (
+                  <button onClick={() => onComments(i.name)} title="Show comments"
+                    className="flex items-center gap-1 px-2 py-1.5 rounded-lg text-xs text-gray-500 hover:bg-gray-100 tabular-nums">
+                    <MessageSquare className="w-3.5 h-3.5" />{commentCount(i.name)}
+                  </button>
+                )}
                 {onEdit
                   ? <EditableAmount key={`${i.id}-${i.amount}`} item={i} colour={k.text} onSave={onEdit} />
                   : <span className={`text-sm font-semibold tabular-nums ${k.text}`}>{formatCurrency(i.amount)}</span>}
@@ -970,5 +1041,75 @@ function ManageTypes({ title, year, types, onRename, onDelete, onClose }: {
         )}
       </div>
     </>
+  );
+}
+
+// ── All comments for the month (or year), editable ────────────────────────
+function Comments({ entries, filter, onClearFilter, showMonth, when, onEdit, onDelete }: {
+  entries: CommentEntry[]; filter: string | null; onClearFilter: () => void; showMonth: boolean; when: string;
+  onEdit: (c: CommentEntry, text: string) => Promise<void>; onDelete: (c: CommentEntry) => Promise<void>;
+}) {
+  const [editing, setEditing] = useState<string | null>(null);
+  const [text, setText] = useState('');
+
+  const save = async (c: CommentEntry) => {
+    const t = text.trim();
+    setEditing(null);
+    if (!t) await onDelete(c);
+    else if (t !== c.text) await onEdit(c, t);
+  };
+
+  return (
+    <div className="bg-white rounded-2xl border border-gray-200 shadow-sm p-4 sm:p-5">
+      <div className="flex items-center justify-between gap-3 mb-3 flex-wrap">
+        <h2 className="text-sm font-semibold text-gray-800 uppercase tracking-wide flex items-center gap-2">
+          <MessageSquare className="w-4 h-4 text-gray-400" /> Comments
+          <span className="text-xs font-normal normal-case tracking-normal text-gray-400">{when}</span>
+        </h2>
+        {filter && (
+          <button onClick={onClearFilter}
+            className="flex items-center gap-1 pl-3 pr-2 py-1 text-xs rounded-full bg-gray-100 text-gray-700 hover:bg-gray-200">
+            {filter} <X className="w-3.5 h-3.5" /><span className="sr-only">Show all comments</span>
+          </button>
+        )}
+      </div>
+      {entries.length === 0 ? (
+        <p className="text-sm text-gray-400 py-4 text-center">
+          No comments yet. Add one with a value, using the Comment field.
+        </p>
+      ) : (
+        <ul className="divide-y divide-gray-100">
+          {entries.map(c => (
+            <li key={c.key} className="py-2.5 flex items-start gap-3">
+              <div className="min-w-0 flex-1">
+                <p className="text-xs text-gray-400">
+                  <span className={`font-medium ${KINDS[c.kind].text}`}>{c.item.name}</span>
+                  {showMonth && <> · {MONTH_NAMES_FULL_PT[c.item.month - 1]}</>}
+                </p>
+                {editing === c.key ? (
+                  <form onSubmit={e => { e.preventDefault(); void save(c); }} className="mt-1 flex gap-2">
+                    <input autoFocus value={text} onChange={e => setText(e.target.value)}
+                      onKeyDown={e => { if (e.key === 'Escape') setEditing(null); }}
+                      className="flex-1 min-w-0 text-base sm:text-sm border border-gray-300 rounded-lg px-2.5 py-1.5 focus:outline-none focus:ring-1 focus:ring-violet-400" />
+                    <button type="submit" title="Save" className="p-2 rounded-lg text-emerald-600 hover:bg-emerald-50"><Check className="w-4 h-4" /></button>
+                    <button type="button" title="Cancel" onClick={() => setEditing(null)} className="p-2 rounded-lg text-gray-400 hover:bg-gray-100"><X className="w-4 h-4" /></button>
+                  </form>
+                ) : (
+                  <p className="text-sm text-gray-800 break-words">{c.text}</p>
+                )}
+              </div>
+              {editing !== c.key && (
+                <div className="flex shrink-0">
+                  <button onClick={() => { setEditing(c.key); setText(c.text); }} aria-label="Edit comment"
+                    className="p-2 rounded-lg text-gray-400 hover:text-gray-700 hover:bg-gray-100"><Pencil className="w-4 h-4" /></button>
+                  <button onClick={() => void onDelete(c)} aria-label="Delete comment"
+                    className="p-2 rounded-lg text-gray-400 hover:text-red-600 hover:bg-red-50"><Trash2 className="w-4 h-4" /></button>
+                </div>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   );
 }
